@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*_pb2.py
+*_pb2_grpc.py
+*_pb2.pyi
+data*/
+logs/
+downloads/

@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package securedfs;
+
+service Gateway {
+  rpc Upload   (UploadRequest) returns (StatusReply);
+  rpc Download (FileRequest)   returns (DownloadReply);
+  rpc List     (ListRequest)   returns (ListReply);
+  rpc Delete   (FileRequest)   returns (StatusReply);
+}
+
+service StorageNode {
+  rpc Put       (PutRequest)    returns (StatusReply);
+  rpc Get       (FileRequest)   returns (DownloadReply);
+  rpc ListFiles (ListRequest)   returns (ListReply);
+  rpc Remove    (FileRequest)   returns (StatusReply);
+  rpc Replicate (PutRequest)    returns (StatusReply);
+  rpc Health    (HealthRequest) returns (HealthReply);
+}
+
+enum Label {
+  PUBLIC       = 0;
+  CONFIDENTIAL = 1;
+  SECRET       = 2;
+}
+
+message FileInfo {
+  string filename = 1;
+  Label  label    = 2;
+  string owner    = 3;
+  int64  size     = 4;
+  string sha256   = 5;
+}
+
+message FileRequest {
+  string filename = 1;
+}
+
+message StatusReply {
+  bool   success = 1;
+  string message = 2;
+}
+
+message UploadRequest {
+  string filename = 1;
+  bytes  content  = 2;
+  Label  label    = 3;
+  string sha256   = 4;
+}
+
+message DownloadReply {
+  bool     success   = 1;
+  string   message   = 2;
+  bytes    content   = 3;
+  FileInfo info      = 4;
+  string   served_by = 5;
+}
+
+message ListRequest {}
+
+message ListReply {
+  repeated FileInfo files = 1;
+}
+
+message PutRequest {
+  FileInfo info    = 1;
+  bytes    content = 2;
+}
+
+message HealthRequest {}
+
+message HealthReply {
+  bool   ok   = 1;
+  string role = 2;
+}

@@ -1,0 +1,5 @@
+{
+  "alice":   {"role": "admin", "clearance": "SECRET"},
+  "bob":     {"role": "staff", "clearance": "CONFIDENTIAL"},
+  "charlie": {"role": "staff", "clearance": "PUBLIC"}
+}

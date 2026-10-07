@@ -1,0 +1,94 @@
+services:
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    container_name: gateway
+    environment:
+      - PRIMARY_ADDR=storage-primary:50061
+      - BACKUP_ADDR=storage-backup:50062
+      - CERT_DIR=/run/secrets
+    ports:
+      - "50051:50051"
+    secrets:
+      - source: ca_crt
+        target: ca.crt
+      - source: gateway_crt
+        target: gateway.crt
+      - source: gateway_key
+        target: gateway.key
+    volumes:
+      - audit_logs:/app/logs
+    networks:
+      - frontend
+      - backend
+    depends_on:
+      storage-primary:
+        condition: service_healthy
+      storage-backup:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 50051), 2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  storage-primary:
+    build:
+      context: .
+      dockerfile: storage/Dockerfile
+    container_name: storage-primary
+    environment:
+      - NODE_ROLE=PRIMARY
+      - PORT=50061
+      - STORAGE_DIR=/data
+      - BACKUP_NODE_ADDR=storage-backup:50062
+    volumes:
+      - primary_data:/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 50061), 2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  storage-backup:
+    build:
+      context: .
+      dockerfile: storage/Dockerfile
+    container_name: storage-backup
+    environment:
+      - NODE_ROLE=BACKUP
+      - PORT=50062
+      - STORAGE_DIR=/data
+    volumes:
+      - backup_data:/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 50062), 2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+networks:
+  frontend:
+  backend:
+    internal: true
+
+volumes:
+  primary_data:
+  backup_data:
+  audit_logs:
+
+secrets:
+  ca_crt:
+    file: ./certs/ca.crt
+  gateway_crt:
+    file: ./certs/gateway.crt
+  gateway_key:
+    file: ./certs/gateway.key
