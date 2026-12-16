@@ -11,3 +11,6 @@ certs/*
 !certs/gen_certs.sh
 *.key
 *.pem
+# bukti insiden dan laporan scan dibuat ulang oleh skrip, tidak di-commit
+evidence/
+reports/
