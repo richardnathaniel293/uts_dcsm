@@ -1,0 +1,122 @@
+# K-02: semua trafik masuk dan keluar di namespace securedfs ditolak,
+# lalu hanya jalur yang dibutuhkan aplikasi yang dibuka satu per satu.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: securedfs
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: izinkan-dns
+  namespace: securedfs
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+# Traefik -> gateway:50051, gateway -> primary:50061 dan backup:50062 (failover baca)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway
+  namespace: securedfs
+spec:
+  podSelector:
+    matchLabels:
+      app: gateway
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+          podSelector:
+            matchLabels:
+              app: traefik
+      ports:
+        - protocol: TCP
+          port: 50051
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: storage-primary
+      ports:
+        - protocol: TCP
+          port: 50061
+    - to:
+        - podSelector:
+            matchLabels:
+              app: storage-backup
+      ports:
+        - protocol: TCP
+          port: 50062
+---
+# gateway -> primary:50061, primary -> backup:50062 (replikasi)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: storage-primary
+  namespace: securedfs
+spec:
+  podSelector:
+    matchLabels:
+      app: storage-primary
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: gateway
+      ports:
+        - protocol: TCP
+          port: 50061
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: storage-backup
+      ports:
+        - protocol: TCP
+          port: 50062
+---
+# Backup hanya menerima dari gateway dan primary, dan tidak boleh memulai koneksi
+# ke mana pun (termasuk ke primary) selain DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: storage-backup
+  namespace: securedfs
+spec:
+  podSelector:
+    matchLabels:
+      app: storage-backup
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: gateway
+        - podSelector:
+            matchLabels:
+              app: storage-primary
+      ports:
+        - protocol: TCP
+          port: 50062
