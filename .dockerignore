@@ -5,3 +5,8 @@
 **/*_pb2.pyi
 data*
 docs
+certs
+evidence
+reports
+logs
+downloads
