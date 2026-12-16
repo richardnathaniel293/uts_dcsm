@@ -1,6 +1,7 @@
 """Uji UAS di cluster kind: U-01 sampai U-12 dari rencana pengujian M1.
 
-U-10 (skenario insiden lalu runbook pemulihan) dijalankan terpisah dan dilaporkan di D3.
+U-10 (skenario insiden lalu runbook pemulihan) dijalankan terpisah lewat tests/insiden_u10.py
+mengikuti docs/RUNBOOK-INSIDEN.md, dan hasilnya dilaporkan di D3.
 
 Pemakaian (dari root repo, setelah scripts/deploy.ps1 selesai):
     python tests/uji_k8s.py              # semua uji
