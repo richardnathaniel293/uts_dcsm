@@ -24,8 +24,10 @@ make_cert() {
   rm "$name.csr" "$name.ext"
 }
 
-make_cert gateway         serverAuth,clientAuth "DNS:gateway,DNS:localhost,IP:127.0.0.1"
-make_cert storage-primary serverAuth            "DNS:storage-primary,DNS:localhost,IP:127.0.0.1"
+# gateway.securedfs.local = nama SNI yang dipakai Traefik (IngressRouteTCP passthrough)
+# clientAuth di gateway dan storage-primary dipakai untuk mTLS ke storage (bonus B-01)
+make_cert gateway         serverAuth,clientAuth "DNS:gateway,DNS:gateway.securedfs.local,DNS:localhost,IP:127.0.0.1"
+make_cert storage-primary serverAuth,clientAuth "DNS:storage-primary,DNS:localhost,IP:127.0.0.1"
 make_cert storage-backup  serverAuth            "DNS:storage-backup,DNS:localhost,IP:127.0.0.1"
 
 for user in alice bob charlie; do

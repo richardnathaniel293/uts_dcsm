@@ -6,6 +6,9 @@ import securedfs_pb2 as pb
 import securedfs_pb2_grpc as rpc
 
 GATEWAY_ADDR = os.getenv("GATEWAY_ADDR", "localhost:50051")
+# UAS: lewat Ingress Traefik pakai GATEWAY_ADDR=127.0.0.1:443 dan GATEWAY_SNI=gateway.securedfs.local
+# (nama SNI dipakai Traefik untuk memilih rute, dan dicocokkan dengan SAN sertifikat gateway)
+GATEWAY_SNI = os.getenv("GATEWAY_SNI", "")
 CERT_DIR = os.getenv("CERT_DIR", "../certs")
 DOWNLOAD_DIR = "downloads"
 LABELS = {"1": pb.PUBLIC, "2": pb.CONFIDENTIAL, "3": pb.SECRET}
@@ -26,7 +29,8 @@ def connect(user):
         private_key=load(f"{user}.key"),
         certificate_chain=load(f"{user}.crt"),
     )
-    channel = grpc.secure_channel(GATEWAY_ADDR, credentials)
+    options = [("grpc.ssl_target_name_override", GATEWAY_SNI)] if GATEWAY_SNI else []
+    channel = grpc.secure_channel(GATEWAY_ADDR, credentials, options=options)
     grpc.channel_ready_future(channel).result(timeout=5)
     return rpc.GatewayStub(channel)
 
