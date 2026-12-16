@@ -6,3 +6,8 @@ __pycache__/
 data*/
 logs/
 downloads/
+# kredensial: dibuat oleh certs/gen_certs.sh, jangan di-commit
+certs/*
+!certs/gen_certs.sh
+*.key
+*.pem
