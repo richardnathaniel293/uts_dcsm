@@ -57,7 +57,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: gateway
-          image: securedfs-gateway:1.0
+          image: securedfs-gateway:1.1
           imagePullPolicy: Never
           env:
             - name: PRIMARY_ADDR
@@ -66,6 +66,9 @@ spec:
               value: storage-backup:50062
             - name: CERT_DIR
               value: /run/secrets
+            # B-01: gateway memanggil storage lewat mTLS memakai sertifikatnya sendiri
+            - name: STORAGE_TLS
+              value: "1"
           ports:
             - name: grpc
               containerPort: 50051

@@ -54,7 +54,7 @@ spec:
               topologyKey: kubernetes.io/hostname
       containers:
         - name: storage
-          image: securedfs-storage:1.0
+          image: securedfs-storage:1.1
           imagePullPolicy: Never
           env:
             - name: NODE_ROLE
@@ -65,6 +65,13 @@ spec:
               value: /data
             - name: BACKUP_NODE_ADDR
               value: storage-backup:50062
+            # B-01: mTLS, dan hanya gateway yang boleh memanggil primary
+            - name: TLS_DIR
+              value: /run/secrets
+            - name: TLS_NAME
+              value: storage-primary
+            - name: ALLOWED_CLIENTS
+              value: gateway
           ports:
             - name: grpc
               containerPort: 50061
@@ -93,9 +100,16 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: tls
+              mountPath: /run/secrets
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
+        - name: tls
+          secret:
+            secretName: storage-primary-tls
+            defaultMode: 0400
         - name: tmp
           emptyDir: {}
   volumeClaimTemplates:

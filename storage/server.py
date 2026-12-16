@@ -15,6 +15,11 @@ STORAGE_DIR = os.getenv("STORAGE_DIR", "./data_storage")
 NODE_ROLE = os.getenv("NODE_ROLE", "PRIMARY")
 BACKUP_NODE_ADDR = os.getenv("BACKUP_NODE_ADDR", "storage-backup:50062")
 
+# B-01 (UAS): mTLS antar pod. Kalau TLS_DIR kosong, perilakunya sama dengan UTS (tanpa TLS).
+TLS_DIR = os.getenv("TLS_DIR", "")
+TLS_NAME = os.getenv("TLS_NAME", "")  # nama sertifikat node ini, mis. storage-primary
+ALLOWED_CLIENTS = {c.strip() for c in os.getenv("ALLOWED_CLIENTS", "").split(",") if c.strip()}
+
 # File dan metadata disimpan di folder terpisah (seperti manifest kuis W7),
 # jadi metadata tidak bisa ditimpa lewat upload file
 FILES_DIR = os.path.join(STORAGE_DIR, "files")
@@ -24,6 +29,50 @@ REPLICATION_TIMEOUT = 5
 
 # SECRET & CONFIDENTIAL direplikasi synchronous, PUBLIC asynchronous
 SYNC_LABELS = (securedfs_pb2.SECRET, securedfs_pb2.CONFIDENTIAL)
+
+
+def _load_tls(name):
+    with open(os.path.join(TLS_DIR, name), "rb") as f:
+        return f.read()
+
+
+def _backup_channel():
+    if not TLS_DIR:
+        return grpc.insecure_channel(BACKUP_NODE_ADDR)
+    credentials = grpc.ssl_channel_credentials(
+        root_certificates=_load_tls("ca.crt"),
+        private_key=_load_tls(f"{TLS_NAME}.key"),
+        certificate_chain=_load_tls(f"{TLS_NAME}.crt"),
+    )
+    return grpc.secure_channel(BACKUP_NODE_ADDR, credentials)
+
+
+class CallerAllowlist(grpc.ServerInterceptor):
+    """Sertifikat dari CA lab saja tidak cukup: CN pemanggil juga harus ada di ALLOWED_CLIENTS."""
+
+    def __init__(self, allowed):
+        self.allowed = allowed
+
+    def intercept_service(self, continuation, handler_call_details):
+        handler = continuation(handler_call_details)
+        if handler is None or handler.unary_unary is None:
+            return handler
+        method = handler_call_details.method.rsplit("/", 1)[-1]
+        inner = handler.unary_unary
+
+        def guarded(request, context):
+            names = context.auth_context().get("x509_common_name", [])
+            caller = names[0].decode() if names else "(tanpa CN)"
+            if caller not in self.allowed:
+                print(f"[{NODE_ROLE}] DITOLAK: pemanggil '{caller}' tidak diizinkan memanggil {method}")
+                context.abort(grpc.StatusCode.PERMISSION_DENIED, f"pemanggil '{caller}' tidak diizinkan")
+            return inner(request, context)
+
+        return grpc.unary_unary_rpc_method_handler(
+            guarded,
+            request_deserializer=handler.request_deserializer,
+            response_serializer=handler.response_serializer,
+        )
 
 
 class StorageService(securedfs_pb2_grpc.StorageNodeServicer):
@@ -78,7 +127,7 @@ class StorageService(securedfs_pb2_grpc.StorageNodeServicer):
                 os.remove(path)
 
     def _replicate_to_backup(self, request):
-        with grpc.insecure_channel(BACKUP_NODE_ADDR) as channel:
+        with _backup_channel() as channel:
             stub = securedfs_pb2_grpc.StorageNodeStub(channel)
             return stub.Replicate(request, timeout=REPLICATION_TIMEOUT)
 
@@ -195,7 +244,7 @@ class StorageService(securedfs_pb2_grpc.StorageNodeServicer):
         # Replikasi penghapusan ke Backup Node
         if NODE_ROLE == "PRIMARY" and safe_filename:
             try:
-                with grpc.insecure_channel(BACKUP_NODE_ADDR) as channel:
+                with _backup_channel() as channel:
                     stub = securedfs_pb2_grpc.StorageNodeStub(channel)
                     stub.Remove(request, timeout=REPLICATION_TIMEOUT)
             except grpc.RpcError as e:
@@ -214,9 +263,20 @@ class StorageService(securedfs_pb2_grpc.StorageNodeServicer):
 
 def serve():
     port = os.getenv("PORT", "50061")
-    server = grpc.server(futures.ThreadPoolExecutor(max_workers=10))
+    interceptors = [CallerAllowlist(ALLOWED_CLIENTS)] if TLS_DIR and ALLOWED_CLIENTS else []
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=10), interceptors=interceptors)
     securedfs_pb2_grpc.add_StorageNodeServicer_to_server(StorageService(), server)
-    server.add_insecure_port(f'[::]:{port}')
+    if TLS_DIR:
+        credentials = grpc.ssl_server_credentials(
+            [(_load_tls(f"{TLS_NAME}.key"), _load_tls(f"{TLS_NAME}.crt"))],
+            root_certificates=_load_tls("ca.crt"),
+            require_client_auth=True,
+        )
+        server.add_secure_port(f'[::]:{port}', credentials)
+        izin = ", ".join(sorted(ALLOWED_CLIENTS)) or "semua sertifikat dari CA lab"
+        print(f"[{NODE_ROLE}] mTLS aktif ({TLS_NAME}), pemanggil yang diizinkan: {izin}")
+    else:
+        server.add_insecure_port(f'[::]:{port}')
     print(f"[{NODE_ROLE}] Storage Node aktif di port {port}...")
     server.start()
     server.wait_for_termination()

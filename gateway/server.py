@@ -10,6 +10,9 @@ PORT = os.getenv("PORT", "50051")
 PRIMARY_ADDR = os.getenv("PRIMARY_ADDR", "localhost:50061")
 BACKUP_ADDR = os.getenv("BACKUP_ADDR", "localhost:50062")
 CERT_DIR = os.getenv("CERT_DIR", "../certs")
+# B-01 (UAS): STORAGE_TLS=1 membuat gateway memanggil storage lewat mTLS. Tanpa variabel ini
+# perilakunya sama dengan UTS (insecure_channel), jadi docker compose lama tetap jalan.
+STORAGE_TLS = os.getenv("STORAGE_TLS", "") == "1"
 TIMEOUT = 10
 READ_TIMEOUT = 3
 FAILOVER_CODES = (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED)
@@ -18,6 +21,18 @@ FAILOVER_CODES = (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED
 def load(name):
     with open(os.path.join(CERT_DIR, name), "rb") as f:
         return f.read()
+
+
+def storage_channel(addr):
+    if not STORAGE_TLS:
+        return grpc.insecure_channel(addr)
+    # Sertifikat gateway (EKU clientAuth) dipakai sebagai identitas gateway di depan storage
+    credentials = grpc.ssl_channel_credentials(
+        root_certificates=load("ca.crt"),
+        private_key=load("gateway.key"),
+        certificate_chain=load("gateway.crt"),
+    )
+    return grpc.secure_channel(addr, credentials)
 
 
 def error_message(e):
@@ -32,8 +47,8 @@ def error_message(e):
 
 class GatewayService(rpc.GatewayServicer):
     def __init__(self):
-        self.primary = rpc.StorageNodeStub(grpc.insecure_channel(PRIMARY_ADDR))
-        self.backup = rpc.StorageNodeStub(grpc.insecure_channel(BACKUP_ADDR))
+        self.primary = rpc.StorageNodeStub(storage_channel(PRIMARY_ADDR))
+        self.backup = rpc.StorageNodeStub(storage_channel(BACKUP_ADDR))
 
     def get_user(self, context):
         return context.auth_context()["x509_common_name"][0].decode()
@@ -151,6 +166,7 @@ def serve():
     server.add_secure_port(f"[::]:{PORT}", credentials)
     server.start()
     print(f"Gateway (mTLS + RBAC + BLP + Audit) running on port {PORT} (primary={PRIMARY_ADDR}, backup={BACKUP_ADDR})")
+    print(f"Koneksi ke storage: {'mTLS (sertifikat gateway)' if STORAGE_TLS else 'tanpa TLS'}")
     print(f"Audit log: {os.path.abspath(audit.AUDIT_FILE)}")
     server.wait_for_termination()
 
