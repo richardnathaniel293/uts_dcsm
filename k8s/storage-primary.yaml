@@ -1,0 +1,109 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sa-storage-primary
+  namespace: securedfs
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: storage-primary
+  namespace: securedfs
+spec:
+  selector:
+    app: storage-primary
+  ports:
+    - name: grpc
+      port: 50061
+      targetPort: grpc
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: storage-primary
+  namespace: securedfs
+spec:
+  serviceName: storage-primary
+  replicas: 1
+  selector:
+    matchLabels:
+      app: storage-primary
+  template:
+    metadata:
+      labels:
+        app: storage-primary
+        tier: storage
+    spec:
+      serviceAccountName: sa-storage-primary
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  tier: storage
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: storage
+          image: securedfs-storage:1.0
+          imagePullPolicy: Never
+          env:
+            - name: NODE_ROLE
+              value: PRIMARY
+            - name: PORT
+              value: "50061"
+            - name: STORAGE_DIR
+              value: /data
+            - name: BACKUP_NODE_ADDR
+              value: storage-backup:50062
+          ports:
+            - name: grpc
+              containerPort: 50061
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: standard
+        resources:
+          requests:
+            storage: 1Gi
