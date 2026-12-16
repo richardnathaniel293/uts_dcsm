@@ -1,0 +1,33 @@
+# Pod "liar" untuk uji U-04: pod di namespace securedfs yang tidak punya izin
+# NetworkPolicy, lalu mencoba memanggil storage-primary secara langsung.
+# Memakai image storage yang sudah ada di node (ada python), jadi tidak perlu unduh image.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pod-liar
+  namespace: securedfs
+  labels:
+    app: pod-liar
+spec:
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 0
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: liar
+      image: securedfs-storage:1.1
+      imagePullPolicy: Never
+      command: ["sleep", "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        limits:
+          cpu: 100m
+          memory: 64Mi
