@@ -1,0 +1,117 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sa-gateway
+  namespace: securedfs
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: audit-log
+  namespace: securedfs
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: standard
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: securedfs
+spec:
+  selector:
+    app: gateway
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: grpc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: securedfs
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gateway
+  template:
+    metadata:
+      labels:
+        app: gateway
+    spec:
+      serviceAccountName: sa-gateway
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: securedfs-gateway:1.0
+          imagePullPolicy: Never
+          env:
+            - name: PRIMARY_ADDR
+              value: storage-primary:50061
+            - name: BACKUP_ADDR
+              value: storage-backup:50062
+            - name: CERT_DIR
+              value: /run/secrets
+          ports:
+            - name: grpc
+              containerPort: 50051
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: grpc
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: tls
+              mountPath: /run/secrets
+              readOnly: true
+            - name: users
+              mountPath: /app/config
+              readOnly: true
+            - name: audit
+              mountPath: /app/logs
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tls
+          secret:
+            secretName: gateway-tls
+            defaultMode: 0400
+        - name: users
+          configMap:
+            name: gateway-users
+        - name: audit
+          persistentVolumeClaim:
+            claimName: audit-log
+        - name: tmp
+          emptyDir: {}
